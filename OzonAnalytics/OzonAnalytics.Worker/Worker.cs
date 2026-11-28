@@ -10,20 +10,18 @@ namespace OzonAnalytics.Worker
     {
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
+            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(options.Value.SyncIntervalMinutes));
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
                 {
+                    logger.LogInformation("Worker running at: {time}", DateTimeOffset.Now);
                     using var scope = serviceScopeFactory.CreateScope();
                     var orchestrationService = scope.ServiceProvider.GetRequiredService<ISyncOrchestrationService>();
                     var shops = await scope.ServiceProvider.GetRequiredService<IShopRepository>().GetShopsForBackgroundSync(stoppingToken);
                     var processed = 0;
                     var skipped = 0;
                     var failed = 0;
-                    if (logger.IsEnabled(LogLevel.Information))
-                    {
-                        logger.LogInformation("Worker running at: {time}", DateTimeOffset.Now);
-                    }
                     foreach (var shop in shops)
                     {
                         try
@@ -59,7 +57,7 @@ namespace OzonAnalytics.Worker
                 }
                 try
                 {
-                    await Task.Delay(TimeSpan.FromMinutes(options.Value.SyncIntervalMinutes), stoppingToken);
+                    await timer.WaitForNextTickAsync(stoppingToken);
                 }
                 catch (OperationCanceledException)
                 {

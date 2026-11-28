@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using OzonAnalytics.Application.Interfaces.Repositories;
+using OzonAnalytics.Application.ProjectDtos.ShopDtos.ResponceDtos;
 using OzonAnalytics.Domain.Entities;
 using OzonAnalytics.Infrastructure.Database;
 
@@ -39,10 +40,9 @@ namespace OzonAnalytics.Infrastructure.Repositories.ShopRepository
         {
             _db.ChangeTracker.Clear();
         }
-        public async Task<List<(Guid ShopId, Guid UserId)>> GetShopsForBackgroundSync(CancellationToken ct)
+        public async Task<List<ShopSyncTarget>> GetShopsForBackgroundSync(CancellationToken ct)
         {
-            var shops = await _db.Shops.Where(s => s.IsActive && !s.OzonApiKeyIsExpired).AsNoTracking().ToListAsync(ct);
-            return shops.Select(s => (s.Id, s.UserId)).ToList();
+            return await _db.Shops.Where(s => s.IsActive && !s.OzonApiKeyIsExpired).Select(s => new ShopSyncTarget(s.Id, s.UserId)).ToListAsync(ct);
         }
     }
 

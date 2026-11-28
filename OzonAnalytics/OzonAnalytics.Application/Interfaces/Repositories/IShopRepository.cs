@@ -1,4 +1,5 @@
-﻿using OzonAnalytics.Domain.Entities;
+﻿using OzonAnalytics.Application.ProjectDtos.ShopDtos.ResponceDtos;
+using OzonAnalytics.Domain.Entities;
 
 namespace OzonAnalytics.Application.Interfaces.Repositories
 {
@@ -13,6 +14,6 @@ namespace OzonAnalytics.Application.Interfaces.Repositories
         ///Очищаем отслеживаемые сущности EF core чтобы неудачные записи не мешали сохранить статус ошибки
         ///</ summary >
         public void ClearTracker();
-        public Task<List<(Guid ShopId, Guid UserId)>> GetShopsForBackgroundSync(CancellationToken ct);
+        public Task<List<ShopSyncTarget>> GetShopsForBackgroundSync(CancellationToken ct);
     }
 }
