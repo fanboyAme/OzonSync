@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace OzonAnalytics.Application.Cache
 {
-    public class AnalyticsCache
+    public class AnalyticsCache : IAnalyticsCache
     {
         private readonly ICacheService _cacheService;
         private readonly ILogger<AnalyticsCache> _logger;
