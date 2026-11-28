@@ -1,7 +1,4 @@
-﻿using Microsoft.AspNetCore.Builder;
-
-
-namespace OzonAnalytics.Infrastructure.Middleware
+﻿namespace OzonAnalytics.Infrastructure.Middleware
 {
     public static class MiddlewareExtensions
     {

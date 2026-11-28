@@ -1,8 +1,10 @@
 ﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
+using OzonAnalytics.Application.Cache;
 using OzonAnalytics.Application.Interfaces.Analytic;
 using OzonAnalytics.Application.Interfaces.Auth;
 using OzonAnalytics.Application.Interfaces.Cache;
@@ -50,13 +52,15 @@ public static class DependencyInjection
         AddRedis(services, configuration);
         AddIdentity(services);
         AddAuthentication(services, configuration);
-        AddRepositories(services, configuration);
+        AddCore(services, configuration);
+        AddProtectionData(services);
+        AddRepositories(services);
 
         return services;
     }
 
-    private static void AddOptions(
-        IServiceCollection services,
+    public static void AddOptions(
+        this IServiceCollection services,
         IConfiguration configuration)
     {
         services.Configure<AnalyticsCacheOptions>(
@@ -67,10 +71,13 @@ public static class DependencyInjection
 
         services.Configure<OzonFakeOptions>(
             configuration.GetSection(OzonFakeOptions.Name));
+
+        services.Configure<WorkerOptions>(
+            configuration.GetSection(WorkerOptions.Name));
     }
 
-    private static void AddDatabase(
-        IServiceCollection services,
+    public static void AddDatabase(
+        this IServiceCollection services,
         IConfiguration configuration)
     {
         var connectionString =
@@ -82,8 +89,8 @@ public static class DependencyInjection
             options.UseNpgsql(connectionString));
     }
 
-    private static void AddRedis(
-        IServiceCollection services,
+    public static void AddRedis(
+        this IServiceCollection services,
         IConfiguration configuration)
     {
         var connectionString = configuration["Redis:ConnectionString"] ?? throw new InvalidOperationException("Redis: Connecting string is not configured");
@@ -162,31 +169,20 @@ public static class DependencyInjection
             });
 
         services.AddAuthorization();
-    }
-
-    private static void AddRepositories(
-        IServiceCollection services,
-        IConfiguration configuration)
-    {
-        var FakeOzon = configuration.GetSection(OzonFakeOptions.Name).Get<OzonFakeOptions>() ?? new OzonFakeOptions();
-
-        services.AddScoped<IUserRepository, UserRepository>();
-        services.AddScoped<IShopRepository, ShopRepository>();
-        services.AddScoped<IOrderRepository, OrderRepository>();
-        services.AddScoped<IOrderItemRepository, OrderItemRepository>();
-        services.AddScoped<ISyncLogRepository, SyncLogRepository>();
-        services.AddScoped<IProductRepository, ProductRepository>();
-        services.AddScoped<IAnalyticsRepository, AnalyticsRepository>();
-
-
         services.AddScoped<IAuthService, AuthService>();
-        services.AddScoped<IShopService, ShopService>();
-        services.AddScoped<ISyncOrchestrationService, SyncOrchestrationService>();
-        services.AddScoped<IAnalyticsService, AnalyticsService>();
-
         services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
         services.AddHttpContextAccessor();
         services.AddScoped<IFindCurrentUser, FindCurrentUser>();
+    }
+
+    public static void AddCore(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        var FakeOzon = configuration.GetSection(OzonFakeOptions.Name).Get<OzonFakeOptions>() ?? new OzonFakeOptions();
+        services.AddScoped<IShopService, ShopService>();
+        services.AddScoped<ISyncOrchestrationService, SyncOrchestrationService>();
+        services.AddScoped<IAnalyticsService, AnalyticsService>();
         if (FakeOzon.UseFake)
         {
             services.AddScoped<IOzonClient, FakeOzonClient>();
@@ -197,9 +193,26 @@ public static class DependencyInjection
         }
         services.AddScoped<ITransactionManager, TransactionManager>();
         services.AddScoped<IEncryptionService, EncryptionService>();
-        services.AddDataProtection();
-
         services.AddScoped<ISyncLock, RedisSyncLock>();
         services.AddScoped<ICacheService, RedisCacheService>();
+        services.AddScoped<IAnalyticsCache, AnalyticsCache>();
+    }
+    public static void AddProtectionData(
+        this IServiceCollection services)
+    {
+        services.AddDataProtection()
+            .SetApplicationName("OzonAnalytics")
+            .PersistKeysToDbContext<ApplicationDbContext>();
+    }
+    public static void AddRepositories(
+        this IServiceCollection services)
+    {
+        services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IShopRepository, ShopRepository>();
+        services.AddScoped<IOrderRepository, OrderRepository>();
+        services.AddScoped<IOrderItemRepository, OrderItemRepository>();
+        services.AddScoped<ISyncLogRepository, SyncLogRepository>();
+        services.AddScoped<IProductRepository, ProductRepository>();
+        services.AddScoped<IAnalyticsRepository, AnalyticsRepository>();
     }
 }

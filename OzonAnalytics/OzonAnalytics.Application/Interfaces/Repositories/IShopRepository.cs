@@ -13,5 +13,6 @@ namespace OzonAnalytics.Application.Interfaces.Repositories
         ///Очищаем отслеживаемые сущности EF core чтобы неудачные записи не мешали сохранить статус ошибки
         ///</ summary >
         public void ClearTracker();
+        public Task<List<(Guid ShopId, Guid UserId)>> GetShopsForBackgroundSync(CancellationToken ct);
     }
 }

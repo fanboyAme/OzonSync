@@ -1,5 +1,4 @@
-﻿using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
+﻿using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OzonAnalytics.Application.Exceptions;
 using OzonAnalytics.Application.Interfaces.Cache;
@@ -62,7 +61,7 @@ namespace OzonAnalytics.Application.Services.Sync
             _syncLockOptions = options.Value;
             _cacheService = cacheService;
         }
-        public async Task SyncShopAsync(Guid shopId, Guid userId, DateTime? since, int? limit, CancellationToken ct, IConfiguration configuration)
+        public async Task SyncShopAsync(Guid shopId, Guid userId, DateTime? since, int? limit, CancellationToken ct)
         {
             var now = DateTime.UtcNow;
             var currentShop = await _shopRepository.GetByIdAsync(shopId, ct) ??

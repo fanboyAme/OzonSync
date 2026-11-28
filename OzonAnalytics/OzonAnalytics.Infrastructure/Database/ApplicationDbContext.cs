@@ -1,9 +1,10 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using OzonAnalytics.Domain.Entities;
 
 namespace OzonAnalytics.Infrastructure.Database
 {
-    public class ApplicationDbContext : DbContext
+    public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
     {
         public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : base(options) { }
 
@@ -90,6 +91,6 @@ namespace OzonAnalytics.Infrastructure.Database
                 .HasIndex(p => new { p.ShopId, p.OzonSku })
                 .IsUnique();
         }
-
+        public DbSet<DataProtectionKey> DataProtectionKeys { get; set; } = null!;
     }
 }
