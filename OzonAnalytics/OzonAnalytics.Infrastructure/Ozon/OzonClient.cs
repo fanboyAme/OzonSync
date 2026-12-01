@@ -37,7 +37,7 @@ namespace OzonAnalytics.Infrastructure.Ozon
                   ExpiresAt: parse.ExpiresAt
                   );
             }
-            catch (OzonApiException ex) when (ex.StatusCode is 401 or 403 or 404)
+            catch (OzonApiException ex) when (ex.StatusCode is 401 or 403 or 404 or 400)
             {
                 return new OzonKeyValidationResult(false, null);
             }
@@ -69,16 +69,16 @@ namespace OzonAnalytics.Infrastructure.Ozon
                 InProcessAt = posting.InProcessAt,
                 Items = posting.Products.Select(product =>
                 {
-                    var finansialData = posting.FinancialData.Products.FirstOrDefault(fd => fd.ProductId == product.Sku);
+                    var financialData = posting.FinancialData?.Products.FirstOrDefault(fd => fd.ProductId == product.Sku);
 
                     return new OzonOrderItemData
                     {
                         Sku = product.Sku,
                         Name = product.Name,
                         Quantity = product.Quantity,
-                        Price = finansialData?.Price ?? 0,
-                        CommissionAmount = finansialData?.Commission.Amount ?? 0,
-                        Payout = finansialData?.Payout ?? 0
+                        Price = financialData?.Price ?? 0,
+                        CommissionAmount = financialData?.Commission?.Amount ?? 0,
+                        Payout = financialData?.Payout ?? 0
                     };
                 }).ToList()
             }).ToList();
@@ -110,7 +110,7 @@ namespace OzonAnalytics.Infrastructure.Ozon
             var jsonString = await response.Content.ReadAsStringAsync(ct);
 
             var parse = JsonSerializer.Deserialize<T>(jsonString, _jsonSerializerOptions) ??
-                throw new NotFoundException("Не удалось распарсить ответ от Озон");
+                throw new OzonApiException(502, "Не удалось распарсить ответ от Озон");
 
             return parse;
         }

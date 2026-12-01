@@ -36,6 +36,7 @@ using OzonAnalytics.Infrastructure.Repositories.UserRepository;
 using OzonAnalytics.Infrastructure.Services.Cache;
 using OzonAnalytics.Infrastructure.Services.EncryptedService;
 using OzonAnalytics.Infrastructure.Transaction;
+using Polly;
 using StackExchange.Redis;
 using System.Text;
 
@@ -74,6 +75,11 @@ public static class DependencyInjection
 
         services.Configure<WorkerOptions>(
             configuration.GetSection(WorkerOptions.Name));
+        services.AddOptions<OzonResilienceOptions>()
+    .Bind(configuration.GetSection(OzonResilienceOptions.Name))
+    .ValidateDataAnnotations()
+    .Validate(o => o.AttemptTimeoutSec < o.TotalRequestTimeoutSec)
+    .ValidateOnStart();
     }
 
     public static void AddDatabase(
@@ -179,17 +185,36 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        var FakeOzon = configuration.GetSection(OzonFakeOptions.Name).Get<OzonFakeOptions>() ?? new OzonFakeOptions();
+        var fakeOzon = configuration.GetSection(OzonFakeOptions.Name).Get<OzonFakeOptions>() ?? new OzonFakeOptions();
         services.AddScoped<IShopService, ShopService>();
         services.AddScoped<ISyncOrchestrationService, SyncOrchestrationService>();
         services.AddScoped<IAnalyticsService, AnalyticsService>();
-        if (FakeOzon.UseFake)
+        if (fakeOzon.UseFake)
         {
             services.AddScoped<IOzonClient, FakeOzonClient>();
         }
         else
         {
-            services.AddHttpClient<IOzonClient, OzonClient>();
+            var resilience = configuration.GetSection(OzonResilienceOptions.Name).Get<OzonResilienceOptions>() ?? new OzonResilienceOptions();
+
+            services.AddHttpClient<IOzonClient, OzonClient>(client =>
+            {
+                client.BaseAddress = new Uri("https://api-seller.ozon.ru");
+            }).AddStandardResilienceHandler(options =>
+            {
+                options.Retry.MaxRetryAttempts = resilience.Retry.MaxRetryAttempts;
+                options.Retry.Delay = TimeSpan.FromSeconds(resilience.Retry.DelaySec);
+                options.Retry.MaxDelay = TimeSpan.FromSeconds(resilience.Retry.MaxDelaySec);
+                options.Retry.BackoffType = DelayBackoffType.Exponential;
+                options.Retry.UseJitter = resilience.Retry.UseJitter;
+                options.Retry.ShouldRetryAfterHeader = resilience.Retry.ShouldRetryAfterHeader;
+
+                options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(resilience.AttemptTimeoutSec);
+                options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(resilience.TotalRequestTimeoutSec);
+
+                options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(resilience.AttemptTimeoutSec * 2 + 10);
+                options.CircuitBreaker.MinimumThroughput = 1000;
+            });
         }
         services.AddScoped<ITransactionManager, TransactionManager>();
         services.AddScoped<IEncryptionService, EncryptionService>();
