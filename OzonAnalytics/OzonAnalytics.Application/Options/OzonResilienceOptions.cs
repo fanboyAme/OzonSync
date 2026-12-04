@@ -20,7 +20,7 @@ namespace OzonAnalytics.Application.Options
 
     public class RetryOptions
     {
-        [Range(0, 10)]
+        [Range(1, 10)]
         public int MaxRetryAttempts { get; set; } = 3;
 
         [Range(1, 60)]

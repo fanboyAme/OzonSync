@@ -64,22 +64,33 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.Configure<AnalyticsCacheOptions>(
-            configuration.GetSection(AnalyticsCacheOptions.Name));
+        services.AddOptions<AnalyticsCacheOptions>()
+            .Bind(configuration.GetSection(AnalyticsCacheOptions.Name))
+            .ValidateDataAnnotations()
+            .Validate(o => o.AnalyticsTtlMinutes >= 1 && o.AnalyticsTtlMinutes < 60, "AnalyticsTtlMinutes должен быть >= 1 и < 60")
+            .ValidateOnStart();
 
-        services.Configure<SyncLockOptions>(
-            configuration.GetSection(SyncLockOptions.Name));
+        services.AddOptions<SyncLockOptions>()
+            .Bind(configuration.GetSection(SyncLockOptions.Name))
+            .ValidateDataAnnotations()
+            .Validate(o => o.LockTtlMinutes >= 1 && o.LockTtlMinutes < 60, "LockTtlMinutes должен быть >= 1 и < 60")
+            .ValidateOnStart();
 
         services.Configure<OzonFakeOptions>(
             configuration.GetSection(OzonFakeOptions.Name));
 
-        services.Configure<WorkerOptions>(
-            configuration.GetSection(WorkerOptions.Name));
+        services.AddOptions<WorkerOptions>()
+            .Bind(configuration.GetSection(WorkerOptions.Name))
+            .ValidateDataAnnotations()
+            .Validate(o => o.SyncIntervalMinutes >= 1 && o.SyncIntervalMinutes <= 1440, "SyncIntervalMinutes должен быть >= 1 и <= 1440")
+            .ValidateOnStart();
+
         services.AddOptions<OzonResilienceOptions>()
-    .Bind(configuration.GetSection(OzonResilienceOptions.Name))
-    .ValidateDataAnnotations()
-    .Validate(o => o.AttemptTimeoutSec < o.TotalRequestTimeoutSec)
-    .ValidateOnStart();
+            .Bind(configuration.GetSection(OzonResilienceOptions.Name))
+            .ValidateDataAnnotations()
+            .Validate(o => o.AttemptTimeoutSec < o.TotalRequestTimeoutSec, "AttemptTimeoutSec должен быть меньше чем TotalRequestTimeoutSec")
+            .Validate(o => o.Retry.MaxDelaySec >= o.Retry.DelaySec, "MaxDelaySec должен быть >= чем DelaySec")
+            .ValidateOnStart();
     }
 
     public static void AddDatabase(
