@@ -206,32 +206,37 @@ public static class DependencyInjection
         }
         else
         {
-            var resilience = configuration.GetSection(OzonResilienceOptions.Name).Get<OzonResilienceOptions>() ?? new OzonResilienceOptions();
-
-            services.AddHttpClient<IOzonClient, OzonClient>(client =>
-            {
-                client.BaseAddress = new Uri("https://api-seller.ozon.ru");
-            }).AddStandardResilienceHandler(options =>
-            {
-                options.Retry.MaxRetryAttempts = resilience.Retry.MaxRetryAttempts;
-                options.Retry.Delay = TimeSpan.FromSeconds(resilience.Retry.DelaySec);
-                options.Retry.MaxDelay = TimeSpan.FromSeconds(resilience.Retry.MaxDelaySec);
-                options.Retry.BackoffType = DelayBackoffType.Exponential;
-                options.Retry.UseJitter = resilience.Retry.UseJitter;
-                options.Retry.ShouldRetryAfterHeader = resilience.Retry.ShouldRetryAfterHeader;
-
-                options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(resilience.AttemptTimeoutSec);
-                options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(resilience.TotalRequestTimeoutSec);
-
-                options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(resilience.AttemptTimeoutSec * 2 + 10);
-                options.CircuitBreaker.MinimumThroughput = 1000;
-            });
+            AddOzonClient(services, configuration.GetSection(OzonResilienceOptions.Name).Get<OzonResilienceOptions>() ?? new OzonResilienceOptions());
         }
         services.AddScoped<ITransactionManager, TransactionManager>();
         services.AddScoped<IEncryptionService, EncryptionService>();
         services.AddScoped<ISyncLock, RedisSyncLock>();
         services.AddScoped<ICacheService, RedisCacheService>();
         services.AddScoped<IAnalyticsCache, AnalyticsCache>();
+    }
+    public static IHttpClientBuilder AddOzonClient(this IServiceCollection services, OzonResilienceOptions ozonResilienceOptions)
+    {
+        var clientBuilder = services.AddHttpClient<IOzonClient, OzonClient>(client =>
+        {
+            client.BaseAddress = new Uri("https://api-seller.ozon.ru");
+        });
+
+        clientBuilder.AddStandardResilienceHandler(options =>
+        {
+            options.Retry.MaxRetryAttempts = ozonResilienceOptions.Retry.MaxRetryAttempts;
+            options.Retry.Delay = TimeSpan.FromSeconds(ozonResilienceOptions.Retry.DelaySec);
+            options.Retry.MaxDelay = TimeSpan.FromSeconds(ozonResilienceOptions.Retry.MaxDelaySec);
+            options.Retry.BackoffType = DelayBackoffType.Exponential;
+            options.Retry.UseJitter = ozonResilienceOptions.Retry.UseJitter;
+            options.Retry.ShouldRetryAfterHeader = ozonResilienceOptions.Retry.ShouldRetryAfterHeader;
+
+            options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(ozonResilienceOptions.AttemptTimeoutSec);
+            options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(ozonResilienceOptions.TotalRequestTimeoutSec);
+
+            options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(ozonResilienceOptions.AttemptTimeoutSec * 2 + 10);
+            options.CircuitBreaker.MinimumThroughput = 1000;
+        });
+        return clientBuilder;
     }
     public static void AddProtectionData(
         this IServiceCollection services)
