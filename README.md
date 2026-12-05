@@ -24,7 +24,7 @@ OzonAnalytics.Api            контроллеры, middleware обработк
 OzonAnalytics.Application    сервисы, интерфейсы, DTO, маппинг статусов, исключения
 OzonAnalytics.Domain         сущности и перечисления
 OzonAnalytics.Infrastructure EF Core, репозитории, клиент Ozon, Redis, шифрование
-OzonAnalytics.Worker         фоновая синхронизация (в разработке)
+OzonAnalytics.Worker         фоновая синхронизация по расписанию (см. OzonAnalytics/OzonAnalytics.Worker/README.md)
 OzonAnalytics.Tests          unit-тесты
 ```
 
@@ -84,6 +84,11 @@ ASP.NET Core · Entity Framework Core · PostgreSQL · Redis (StackExchange.Redi
    dotnet run --project OzonAnalytics.Api
    ```
    Swagger: `https://localhost:<порт>/swagger`.
+5. Фоновая синхронизация (опционально):
+   ```
+   dotnet run --project OzonAnalytics.Worker
+   ```
+   У Worker'а собственные user-secrets (тот же набор ключей, но `--project OzonAnalytics.Worker`). Он использует общее с API кольцо ключей DataProtection из таблицы `DataProtectionKeys`, поэтому миграции должны быть применены. Подробности — в [OzonAnalytics/OzonAnalytics.Worker/README.md](OzonAnalytics/OzonAnalytics.Worker/README.md).
 
 ### Режим без реального Ozon
 
@@ -91,18 +96,18 @@ ASP.NET Core · Entity Framework Core · PostgreSQL · Redis (StackExchange.Redi
 
 ## Тесты
 
-```
 dotnet test
-```
 
-Сейчас покрыты маппинг статусов и сервис аналитики (права, валидация периода, сводка, сравнение, топ товаров, заполнение пропущенных дней). В планах: тесты слоя кэша, блокировки синхронизации и интеграционные тесты на Testcontainers.
+Покрыты: маппинг статусов, сервис аналитики (права, валидация периода, сводка, сравнение, топ товаров, заполнение пропущенных дней) и политика повторов клиента Ozon (повторы при 429 и 5xx, отсутствие повторов при 4xx). Тесты не требуют сети и ключей Ozon.
+
+В планах: тесты слоя кэша, блокировки синхронизации, Воркера и интеграционные тесты на Testcontainers.
 
 ## Статус и планы
 
 Готово: аутентификация, магазины, синхронизация, блокировка в Redis, маппинг статусов, аналитика, кэш.
 
 В планах:
-- [ ] Worker: фоновая синхронизация по расписанию
+- [x] Worker: фоновая синхронизация по расписанию
 - [ ] Polly: повторы при 429 и 5xx от Ozon API
 - [ ] Docker Compose и CI
 - [ ] Интеграционные тесты
