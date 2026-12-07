@@ -1,0 +1,78 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    ports:
+      - "55432:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - "postgres-data:/var/lib/postgresql"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    
+  redis:
+    image: redis:7
+    container_name: redis_container
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    
+    ports:
+      - "6380:6379"
+    volumes:
+      - "redis_data:/data"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: OzonAnalytics.Api/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      - Redis__ConnectionStrings=redis:6379,password=${REDIS_PASSWORD}
+      - JwtOptions__Issuer=${JWT_ISSUER}
+      - JwtOptions__Audience=${JWT_AUDIENCE}
+      - JwtOptions__SecretKey=${JWT_SECRET_KEY}
+      - JwtOptions__TimeAlive=${JWT_TIME_ALIVE}
+      - OZON__USEFAKE=${OZON_USEFAKE}
+      - SYNC__LockTtlMinutes=${SYNC_LOCKTTLMINUTES}
+      - CACHE__AnalyticsTtlMinutes=${CACHE_ANALYTICSTTLMINUTES}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    
+  worker:
+    build:
+      context: .
+      dockerfile: OzonAnalytics.Worker/Dockerfile
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      - Redis__ConnectionStrings=redis:6379,password=${REDIS_PASSWORD}
+      - OZON__USEFAKE=${OZON_USEFAKE}
+      - SYNC__LockTtlMinutes=${SYNC_LOCKTTLMINUTES}
+      - CACHE__AnalyticsTtlMinutes=${CACHE_ANALYTICSTTLMINUTES}
+      - WORKER_SyncIntervalMinutes=%{WORKER_SYNCINTERVALMINUTES}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  redis_data:

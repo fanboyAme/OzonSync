@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/Элементы решения/">
+    <File Path=".dockerignore" />
+  </Folder>
   <Project Path="OzonAnalytics.Api/OzonAnalytics.Api.csproj" />
   <Project Path="OzonAnalytics.Application/OzonAnalytics.Application.csproj" />
   <Project Path="OzonAnalytics.Domain/OzonAnalytics.Domain.csproj" />
