@@ -110,7 +110,7 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        var connectionString = configuration["Redis:ConnectionString"] ?? throw new InvalidOperationException("Redis: Connecting string is not configured");
+        var connectionString = configuration["Redis:ConnectionStrings"] ?? throw new InvalidOperationException("Redis: Connecting string is not configured");
         var options = ConfigurationOptions.Parse(connectionString);
         options.AbortOnConnectFail = false;
         options.ConnectTimeout = 2000;
