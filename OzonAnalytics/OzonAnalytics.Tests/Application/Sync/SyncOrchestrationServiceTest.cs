@@ -10,6 +10,7 @@ using OzonAnalytics.Application.Interfaces.Sync;
 using OzonAnalytics.Application.Interfaces.Transaction;
 using OzonAnalytics.Application.Options;
 using OzonAnalytics.Application.ProjectDtos.ShopDtos.ResponceDtos;
+using OzonAnalytics.Application.ProjectDtos.SyncDTO;
 using OzonAnalytics.Application.Services.Mapping;
 using OzonAnalytics.Application.Services.Sync;
 using OzonAnalytics.Domain.Entities;
@@ -484,5 +485,61 @@ namespace OzonAnalytics.Tests.Application.Services.Sync
             _syncLock.Verify(sl => sl.ReleaseAsync(shop.Id, syncLockId), Times.Once);
             _cacheService.Verify(cs => cs.IncreaseVersionCacheShop(It.IsAny<Guid>()), Times.Never);
         }
+        [Fact]
+        public async Task GetLogsAsync_Shop_Not_Found()
+        {
+            var userId = Guid.NewGuid();
+            var shop = CreateShop(userId);
+
+            _shopRepository.Setup(sr => sr.GetByIdAsync(shop.Id, It.IsAny<CancellationToken>())).ReturnsAsync((Shop?)null);
+
+            var data = CreateService();
+
+            await Assert.ThrowsAsync<NotFoundException>(() => data.GetLogsAsync(shop.Id, 10, userId, CancellationToken.None));
+
+            _syncLogRepository.Verify(slr => slr.GetLogsByShopIdAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+        [Fact]
+        public async Task GetLogsAsync_WhereUserIsNotOwner_Forbidden()
+        {
+            var ownerId = Guid.NewGuid();
+            var userId = Guid.NewGuid();
+            var shop = CreateShop(ownerId);
+
+            _shopRepository.Setup(sr => sr.GetByIdAsync(shop.Id, It.IsAny<CancellationToken>())).ReturnsAsync(shop);
+
+            var data = CreateService();
+
+            await Assert.ThrowsAsync<ForbiddenException>(() => data.GetLogsAsync(shop.Id, 10, userId, CancellationToken.None));
+
+            _syncLogRepository.Verify(slr => slr.GetLogsByShopIdAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+        [Fact]
+        public async Task GetLogsAsync_Success()
+        {
+            var userId = Guid.NewGuid();
+            var now = DateTime.UtcNow;
+            var shop = CreateShop(userId);
+            var logs = new List<SyncLog>()
+            {
+                new SyncLog(shop.Id, now)
+            };
+            var logsDto = new List<SyncLogDto>()
+            {
+                new SyncLogDto(logs[0].Id, shop.Id, now, null, SyncStatus.InProcces, 0, null)
+            };
+
+            _shopRepository.Setup(sr => sr.GetByIdAsync(shop.Id, It.IsAny<CancellationToken>())).ReturnsAsync(shop);
+            _syncLogRepository.Setup(slr => slr.GetLogsByShopIdAsync(shop.Id, It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(logs);
+
+            var data = CreateService();
+
+            var result = await data.GetLogsAsync(shop.Id, 10, userId, CancellationToken.None);
+
+            Assert.Equal(logsDto, result);
+            _shopRepository.Verify(sr => sr.GetByIdAsync(shop.Id, It.IsAny<CancellationToken>()), Times.Once);
+            _syncLogRepository.Verify(slr => slr.GetLogsByShopIdAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
     }
 }
