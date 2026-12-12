@@ -32,6 +32,7 @@ namespace OzonAnalytics.Domain.Entities
             Status = ShopStatus.Ready;
             LastSyncedAt = syncedAt;
         }
-        public void MarkError () => Status = ShopStatus.Error;
+        public void MarkError() => Status = ShopStatus.Error;
+        public void RefreshKeyState() => OzonApiKeyIsExpired = DateTime.UtcNow >= OzonApiKeyExpiresAt;
     }
 }

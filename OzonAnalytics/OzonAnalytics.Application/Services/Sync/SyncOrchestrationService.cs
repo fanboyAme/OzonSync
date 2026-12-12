@@ -74,7 +74,7 @@ namespace OzonAnalytics.Application.Services.Sync
             var totalOrdersSynced = 0;
             try
             {
-
+                currentShop.RefreshKeyState();
                 currentShop.MarkSyncing();
                 await _shopRepository.UpdateShopAsync(currentShop, ct);
                 syncLog = new SyncLog(shopId, now);

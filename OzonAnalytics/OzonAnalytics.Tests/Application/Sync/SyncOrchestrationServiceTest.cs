@@ -289,6 +289,29 @@ namespace OzonAnalytics.Tests.Application.Services.Sync
             _orderRepository.Verify(or => or.UpdateRangeAsync(It.IsAny<List<Order>>(), It.IsAny<CancellationToken>()), Times.Never());
         }
         [Fact]
+        public async Task SyncShopAsync_ExpiredApiKey_SetsExpiredFlag()
+        {
+            var ownerId = Guid.NewGuid();
+            var syncLockId = Guid.NewGuid();
+
+            var shop = CreateShop(ownerId);
+            shop.OzonApiKeyExpiresAt = DateTime.UtcNow.AddDays(-10);
+            SetupDefaultSuccessPath(shop, syncLockId);
+
+            Assert.False(shop.OzonApiKeyIsExpired);
+
+            _client.Setup(c => c.GetOrdersAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(CreateOzonOrdersPage(null, false, []));
+
+            var data = CreateService();
+
+            await data.SyncShopAsync(shop.Id, ownerId, null, null, CancellationToken.None);
+
+            Assert.True(shop.OzonApiKeyIsExpired);
+
+            _shopRepository.Verify(sr => sr.UpdateShopAsync(shop, It.IsAny<CancellationToken>()), Times.Exactly(2));
+
+        }
+        [Fact]
         public async Task SyncShopAsync_Cancelled_DoesNotMarkError_AndReleasesLock()
         {
             var ownerId = Guid.NewGuid();

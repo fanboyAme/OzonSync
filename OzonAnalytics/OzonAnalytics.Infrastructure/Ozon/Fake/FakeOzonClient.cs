@@ -12,12 +12,12 @@ namespace OzonAnalytics.Infrastructure.Ozon.Fake
             {
                 return new OzonKeyValidationResult(
                                  IsValid: true,
-                                 ExpiresAt: DateTime.Now.AddYears(1)
+                                 ExpiresAt: DateTime.UtcNow.AddYears(1)
                                  );
             }
             else return new OzonKeyValidationResult(
                                  IsValid: false,
-                                 ExpiresAt: DateTime.Now
+                                 ExpiresAt: DateTime.UtcNow
                                  );
 
         }
