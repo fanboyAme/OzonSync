@@ -35,14 +35,15 @@ namespace OzonAnalytics.Application.Services.Sync
         private readonly SyncLockOptions _syncLockOptions;
         private readonly ICacheService _cacheService;
 
-        public SyncOrchestrationService(IOzonClient ozonClient,
-            IOrderRepository orderRepository,
+        public SyncOrchestrationService(
+            ILogger<SyncOrchestrationService> logger,
+            IOzonClient ozonClient,
             IShopRepository shopRepository,
-            IEncryptionService encryption,
+            IOrderRepository orderRepository,
             IOrderItemRepository orderItemRepository,
             IProductRepository productRepository,
             ISyncLogRepository syncLogRepository,
-            ILogger<SyncOrchestrationService> logger,
+            IEncryptionService encryption,
             ITransactionManager transactionManager,
             ISyncLock syncLock,
             IOptions<SyncLockOptions> options,
