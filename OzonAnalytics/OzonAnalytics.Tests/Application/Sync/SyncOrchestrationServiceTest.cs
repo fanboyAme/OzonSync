@@ -289,6 +289,27 @@ namespace OzonAnalytics.Tests.Application.Services.Sync
             _orderRepository.Verify(or => or.UpdateRangeAsync(It.IsAny<List<Order>>(), It.IsAny<CancellationToken>()), Times.Never());
         }
         [Fact]
+        public async Task SyncShopAsync_Cancelled_DoesNotMarkError_AndReleasesLock()
+        {
+            var ownerId = Guid.NewGuid();
+            var syncLockId = Guid.NewGuid();
+            var operationCanceled = new OperationCanceledException("Операция прервана");
+
+            var shop = CreateShop(ownerId);
+            SetupDefaultSuccessPath(shop, syncLockId);
+
+            _client.Setup(c => c.GetOrdersAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ThrowsAsync(operationCanceled);
+
+            var data = CreateService();
+
+            await Assert.ThrowsAsync<OperationCanceledException>(() => data.SyncShopAsync(shop.Id, ownerId, null, null, CancellationToken.None));
+            Assert.Equal(ShopStatus.Syncing, shop.Status);
+            _shopRepository.Verify(sr => sr.ClearTracker(), Times.Never);
+            _shopRepository.Verify(sr => sr.UpdateShopAsync(shop, It.IsAny<CancellationToken>()), Times.Once);
+            _syncLogRepository.Verify(slr => slr.UpdateAsync(It.IsAny<SyncLog>(), It.IsAny<CancellationToken>()), Times.Never);
+            _syncLock.Verify(sl => sl.ReleaseAsync(shop.Id, syncLockId), Times.Once);
+        }
+        [Fact]
         public async Task SyncShopAsync_Success_Two_Page()
         {
             var ownerId = Guid.NewGuid();

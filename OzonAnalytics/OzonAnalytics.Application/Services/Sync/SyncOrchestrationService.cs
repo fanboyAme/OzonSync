@@ -212,6 +212,10 @@ namespace OzonAnalytics.Application.Services.Sync
 
                 }
             }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 try
