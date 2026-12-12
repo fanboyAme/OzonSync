@@ -71,6 +71,7 @@ namespace OzonAnalytics.Application.Services.Sync
 
             var token = await _syncLock.TryAcquireAsync(shopId, TimeSpan.FromMinutes(_syncLockOptions.LockTtlMinutes)) ?? throw new ConflictException("Магазин уже синхронизируется");
             SyncLog? syncLog = null;
+            var totalOrdersSynced = 0;
             try
             {
 
@@ -88,7 +89,6 @@ namespace OzonAnalytics.Application.Services.Sync
                 var sinceTo = now;
                 string? currentCursor = null;
                 var currentLimit = limit ?? 50;
-                var totalOrdersSynced = 0;
 
                 var currentOrders = await _orderRepository.GetOrdersByShopId(shopId, ct);
                 var existringOrdersDict = currentOrders.ToDictionary(co => co.OzonOrderId);
@@ -199,18 +199,6 @@ namespace OzonAnalytics.Application.Services.Sync
                 syncLog.Complete(totalOrdersSynced);
                 await _syncLogRepository.UpdateAsync(syncLog, ct);
 
-                if (totalOrdersSynced > 0)
-                {
-                    try
-                    {
-                        await _cacheService.IncreaseVersionCacheShop(shopId);
-                    }
-                    catch (Exception cacheExc)
-                    {
-                        _logger.LogError(cacheExc, $"Не удалось обновить версию кеша магазина {shopId}");
-                    }
-
-                }
             }
             catch (OperationCanceledException)
             {
@@ -239,6 +227,18 @@ namespace OzonAnalytics.Application.Services.Sync
             }
             finally
             {
+                if (totalOrdersSynced > 0)
+                {
+                    try
+                    {
+                        await _cacheService.IncreaseVersionCacheShop(shopId);
+                    }
+                    catch (Exception cacheExc)
+                    {
+                        _logger.LogError(cacheExc, "Не удалось обновить версию кеша магазина {shopId}", shopId);
+                    }
+
+                }
                 await _syncLock.ReleaseAsync(shopId, token);
             }
         }
