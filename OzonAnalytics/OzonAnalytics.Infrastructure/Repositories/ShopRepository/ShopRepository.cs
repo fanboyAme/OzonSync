@@ -42,7 +42,7 @@ namespace OzonAnalytics.Infrastructure.Repositories.ShopRepository
         }
         public async Task<List<ShopSyncTarget>> GetShopsForBackgroundSync(CancellationToken ct)
         {
-            return await _db.Shops.Where(s => s.IsActive && !s.OzonApiKeyIsExpired).Select(s => new ShopSyncTarget(s.Id, s.UserId)).ToListAsync(ct);
+            return await _db.Shops.Where(s => s.IsActive && s.OzonApiKeyExpiresAt > DateTime.UtcNow).Select(s => new ShopSyncTarget(s.Id, s.UserId)).ToListAsync(ct);
         }
     }
 

@@ -250,6 +250,72 @@ namespace OzonAnalytics.Tests.Application.Services.Sync
 
             _client.VerifyNoOtherCalls();
         }
+        [Theory]
+        [InlineData(0, 1)]
+        [InlineData(-5, 1)]
+        [InlineData(100000, 1000)]
+        public async Task SyncShopAsync_LimitOutOfRange_ClampedToBounds(int requestedLimit, int expected)
+        {
+            var ownerId = Guid.NewGuid();
+            var syncLockId = Guid.NewGuid();
+            int? result = int.MinValue;
+
+            var shop = CreateShop(ownerId);
+            SetupDefaultSuccessPath(shop, syncLockId);
+
+            _client.Setup(c => c.GetOrdersAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).Callback<string, string, DateTime, DateTime, string?, int, CancellationToken>((_, _, _, _, _, limit, _) => result = limit).ReturnsAsync(CreateOzonOrdersPage(null, false, []));
+
+            var data = CreateService();
+
+            await data.SyncShopAsync(shop.Id, ownerId, null, requestedLimit, CancellationToken.None);
+
+            Assert.Equal(expected, result);
+        }
+        [Fact]
+        public async Task SyncShopAsync_ExplicitSinceAndLimit_PassedToClient()
+        {
+            var ownerId = Guid.NewGuid();
+            var syncLockId = Guid.NewGuid();
+
+            var lastSyncedAt = DateTime.UtcNow.AddDays(-2);
+            var shop = CreateShop(ownerId, lastSyncedAt: lastSyncedAt);
+            var requestedSince = DateTime.UtcNow.AddDays(-3);
+            var sentLimit = int.MinValue;
+            var sentSince = DateTime.MinValue;
+            SetupDefaultSuccessPath(shop, syncLockId);
+
+            _client.Setup(c => c.GetOrdersAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).Callback<string, string, DateTime, DateTime, string?, int, CancellationToken>((_, _, s, _, _, l, _) => { sentSince = s; sentLimit = l; }).ReturnsAsync(CreateOzonOrdersPage(null, false, []));
+
+            var data = CreateService();
+
+            await data.SyncShopAsync(shop.Id, ownerId, requestedSince, 10, CancellationToken.None);
+
+            Assert.Equal(requestedSince, sentSince);
+            Assert.Equal(10, sentLimit);
+
+        }
+        [Fact]
+        public async Task SyncShopAsync_NoSince_UsesLastSyncedAtMinus14Days()
+        {
+            var ownerId = Guid.NewGuid();
+            var syncLockId = Guid.NewGuid();
+
+            var lastSyncedAt = DateTime.UtcNow.AddDays(-2);
+            var shop = CreateShop(ownerId, lastSyncedAt: lastSyncedAt);
+            var sentLimit = int.MinValue;
+            var sentSince = DateTime.MinValue;
+            SetupDefaultSuccessPath(shop, syncLockId);
+
+            _client.Setup(c => c.GetOrdersAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).Callback<string, string, DateTime, DateTime, string?, int, CancellationToken>((_, _, s, _, _, l, _) => { sentSince = s; sentLimit = l; }).ReturnsAsync(CreateOzonOrdersPage(null, false, []));
+
+            var data = CreateService();
+
+            await data.SyncShopAsync(shop.Id, ownerId, null, null, CancellationToken.None);
+
+            Assert.Equal(lastSyncedAt.AddDays(-14), sentSince);
+            Assert.Equal(50, sentLimit);
+
+        }
         [Fact]
         public async Task SyncShopAsync_Success_One_Page()
         {
@@ -287,6 +353,49 @@ namespace OzonAnalytics.Tests.Application.Services.Sync
             _shopRepository.Verify(sr => sr.UpdateShopAsync(shop, It.IsAny<CancellationToken>()), Times.Exactly(2));
             _transactionManager.Verify(tm => tm.RollbackAsync(It.IsAny<CancellationToken>()), Times.Never);
             _orderRepository.Verify(or => or.UpdateRangeAsync(It.IsAny<List<Order>>(), It.IsAny<CancellationToken>()), Times.Never());
+        }
+        [Fact]
+        public async Task SyncShopAsync_ExpiredApiKey_SetsExpiredFlag()
+        {
+            var ownerId = Guid.NewGuid();
+            var syncLockId = Guid.NewGuid();
+
+            var shop = CreateShop(ownerId);
+            shop.OzonApiKeyExpiresAt = DateTime.UtcNow.AddDays(-10);
+            SetupDefaultSuccessPath(shop, syncLockId);
+
+            Assert.False(shop.OzonApiKeyIsExpired);
+
+            _client.Setup(c => c.GetOrdersAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(CreateOzonOrdersPage(null, false, []));
+
+            var data = CreateService();
+
+            await data.SyncShopAsync(shop.Id, ownerId, null, null, CancellationToken.None);
+
+            Assert.True(shop.OzonApiKeyIsExpired);
+
+            _shopRepository.Verify(sr => sr.UpdateShopAsync(shop, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        }
+        [Fact]
+        public async Task SyncShopAsync_Cancelled_DoesNotMarkError_AndReleasesLock()
+        {
+            var ownerId = Guid.NewGuid();
+            var syncLockId = Guid.NewGuid();
+            var operationCanceled = new OperationCanceledException("Операция прервана");
+
+            var shop = CreateShop(ownerId);
+            SetupDefaultSuccessPath(shop, syncLockId);
+
+            _client.Setup(c => c.GetOrdersAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ThrowsAsync(operationCanceled);
+
+            var data = CreateService();
+
+            await Assert.ThrowsAsync<OperationCanceledException>(() => data.SyncShopAsync(shop.Id, ownerId, null, null, CancellationToken.None));
+            Assert.Equal(ShopStatus.Syncing, shop.Status);
+            _shopRepository.Verify(sr => sr.ClearTracker(), Times.Never);
+            _shopRepository.Verify(sr => sr.UpdateShopAsync(shop, It.IsAny<CancellationToken>()), Times.Once);
+            _syncLogRepository.Verify(slr => slr.UpdateAsync(It.IsAny<SyncLog>(), It.IsAny<CancellationToken>()), Times.Never);
+            _syncLock.Verify(sl => sl.ReleaseAsync(shop.Id, syncLockId), Times.Once);
         }
         [Fact]
         public async Task SyncShopAsync_Success_Two_Page()
@@ -395,9 +504,9 @@ namespace OzonAnalytics.Tests.Application.Services.Sync
             _shopRepository.Verify(sr => sr.ClearTracker(), Times.Once);
             Assert.NotNull(updatedShop);
             Assert.Equal(updatedShop.Id, shop.Id);
-            Assert.Equal(updatedShop.Status, ShopStatus.Error);
+            Assert.Equal(ShopStatus.Error, updatedShop.Status);
             Assert.NotNull(syncLog);
-            Assert.Equal(syncLog.Status, SyncStatus.Failed);
+            Assert.Equal(SyncStatus.Failed, syncLog.Status);
             _syncLock.Verify(sl => sl.ReleaseAsync(shop.Id, syncLockId), Times.Once);
             _cacheService.Verify(cs => cs.IncreaseVersionCacheShop(It.IsAny<Guid>()), Times.Never);
         }
@@ -435,14 +544,52 @@ namespace OzonAnalytics.Tests.Application.Services.Sync
             _shopRepository.Verify(sr => sr.ClearTracker(), Times.Once);
             Assert.NotNull(updatedShop);
             Assert.Equal(updatedShop.Id, shop.Id);
-            Assert.Equal(updatedShop.Status, ShopStatus.Error);
+            Assert.Equal(ShopStatus.Error, updatedShop.Status);
             Assert.NotNull(syncLog);
-            Assert.Equal(syncLog.Status, SyncStatus.Failed);
+            Assert.Equal(SyncStatus.Failed, syncLog.Status);
             _syncLock.Verify(sl => sl.ReleaseAsync(shop.Id, syncLockId), Times.Once);
             _cacheService.Verify(cs => cs.IncreaseVersionCacheShop(It.IsAny<Guid>()), Times.Never);
         }
         [Fact]
-        public async Task SyncShopAsync_SecondPageClientError_CommitsFirstPageAndMarksError()
+        public async Task SyncShopAsync_CancelledAfterCommit_InvalidatesCache()
+        {
+
+            var ownerId = Guid.NewGuid();
+            var syncLockId = Guid.NewGuid();
+            var operationCanceled = new OperationCanceledException("Операция прервана");
+
+            var shop = CreateShop(ownerId);
+            SetupDefaultSuccessPath(shop, syncLockId);
+
+            var ozonOrderFirst = CreateOzonOrderData(null, null, null, null, null, null, null);
+
+            var ozonOrderSecond = CreateOzonOrderData(postingNumber: "12345-0001-2", null, null, null, null, null, null);
+
+            var ozonOrderFirstPage = CreateOzonOrdersPage("c1", true, [ozonOrderFirst]);
+
+            _client.Setup(c => c.GetOrdersAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), "c1", It.IsAny<int>(), It.IsAny<CancellationToken>())).ThrowsAsync(operationCanceled);
+            _client.Setup(c => c.GetOrdersAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(ozonOrderFirstPage);
+
+            var data = CreateService();
+
+            await Assert.ThrowsAsync<OperationCanceledException>(() => data.SyncShopAsync(shop.Id, ownerId, null, null, CancellationToken.None));
+            Assert.Equal(ShopStatus.Syncing, shop.Status);
+
+            _client.Verify(c => c.GetOrdersAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, 50, It.IsAny<CancellationToken>()), Times.Once());
+            _client.Verify(c => c.GetOrdersAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), "c1", 50, It.IsAny<CancellationToken>()), Times.Once());
+            _client.Verify(c => c.GetOrdersAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string?>(), 50, It.IsAny<CancellationToken>()), Times.Exactly(2));
+
+            _orderRepository.Verify(or => or.AddRangeAsync(It.Is<List<Order>>(order => order.Count == 1 && order[0].OzonOrderId == ozonOrderFirst.PostingNumber), It.IsAny<CancellationToken>()), Times.Once());
+            _orderRepository.Verify(or => or.AddRangeAsync(It.Is<List<Order>>(order => order.Count == 1 && order[0].OzonOrderId == ozonOrderSecond.PostingNumber), It.IsAny<CancellationToken>()), Times.Never());
+            _transactionManager.Verify(tm => tm.CommitAsync(It.IsAny<CancellationToken>()), Times.Once);
+            _cacheService.Verify(cs => cs.IncreaseVersionCacheShop(shop.Id), Times.Once);
+            _syncLock.Verify(sl => sl.ReleaseAsync(shop.Id, syncLockId), Times.Once);
+            _syncLogRepository.Verify(sr => sr.UpdateAsync(It.IsAny<SyncLog>(), It.IsAny<CancellationToken>()), Times.Never);
+            _shopRepository.Verify(sr => sr.UpdateShopAsync(shop, It.IsAny<CancellationToken>()), Times.Once);
+            _transactionManager.Verify(tm => tm.RollbackAsync(It.IsAny<CancellationToken>()), Times.Never);
+        }
+        [Fact]
+        public async Task SyncShopAsync_SecondPageClientError_CommitsFirstPageAndInvalidatesCache()
         {
             var ownerId = Guid.NewGuid();
             var syncLockId = Guid.NewGuid();
@@ -479,11 +626,11 @@ namespace OzonAnalytics.Tests.Application.Services.Sync
             _shopRepository.Verify(sr => sr.ClearTracker(), Times.Once);
             Assert.NotNull(updatedShop);
             Assert.Equal(updatedShop.Id, shop.Id);
-            Assert.Equal(updatedShop.Status, ShopStatus.Error);
+            Assert.Equal(ShopStatus.Error, updatedShop.Status);
             Assert.NotNull(syncLog);
-            Assert.Equal(syncLog.Status, SyncStatus.Failed);
+            Assert.Equal(SyncStatus.Failed, syncLog.Status);
             _syncLock.Verify(sl => sl.ReleaseAsync(shop.Id, syncLockId), Times.Once);
-            _cacheService.Verify(cs => cs.IncreaseVersionCacheShop(It.IsAny<Guid>()), Times.Never);
+            _cacheService.Verify(cs => cs.IncreaseVersionCacheShop(It.IsAny<Guid>()), Times.Once);
         }
         [Fact]
         public async Task GetLogsAsync_Shop_Not_Found()
