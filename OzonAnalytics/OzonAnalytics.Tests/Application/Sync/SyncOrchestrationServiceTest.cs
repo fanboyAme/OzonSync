@@ -250,6 +250,72 @@ namespace OzonAnalytics.Tests.Application.Services.Sync
 
             _client.VerifyNoOtherCalls();
         }
+        [Theory]
+        [InlineData(0, 1)]
+        [InlineData(-5, 1)]
+        [InlineData(100000, 1000)]
+        public async Task SyncShopAsync_LimitOutOfRange_ClampedToBounds(int requestedLimit, int expected)
+        {
+            var ownerId = Guid.NewGuid();
+            var syncLockId = Guid.NewGuid();
+            int? result = int.MinValue;
+
+            var shop = CreateShop(ownerId);
+            SetupDefaultSuccessPath(shop, syncLockId);
+
+            _client.Setup(c => c.GetOrdersAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).Callback<string, string, DateTime, DateTime, string?, int, CancellationToken>((_, _, _, _, _, limit, _) => result = limit).ReturnsAsync(CreateOzonOrdersPage(null, false, []));
+
+            var data = CreateService();
+
+            await data.SyncShopAsync(shop.Id, ownerId, null, requestedLimit, CancellationToken.None);
+
+            Assert.Equal(expected, result);
+        }
+        [Fact]
+        public async Task SyncShopAsync_ExplicitSinceAndLimit_PassedToClient()
+        {
+            var ownerId = Guid.NewGuid();
+            var syncLockId = Guid.NewGuid();
+
+            var lastSyncedAt = DateTime.UtcNow.AddDays(-2);
+            var shop = CreateShop(ownerId, lastSyncedAt: lastSyncedAt);
+            var requestedSince = DateTime.UtcNow.AddDays(-3);
+            var sentLimit = int.MinValue;
+            var sentSince = DateTime.MinValue;
+            SetupDefaultSuccessPath(shop, syncLockId);
+
+            _client.Setup(c => c.GetOrdersAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).Callback<string, string, DateTime, DateTime, string?, int, CancellationToken>((_, _, s, _, _, l, _) => { sentSince = s; sentLimit = l; }).ReturnsAsync(CreateOzonOrdersPage(null, false, []));
+
+            var data = CreateService();
+
+            await data.SyncShopAsync(shop.Id, ownerId, requestedSince, 10, CancellationToken.None);
+
+            Assert.Equal(requestedSince, sentSince);
+            Assert.Equal(10, sentLimit);
+
+        }
+        [Fact]
+        public async Task SyncShopAsync_NoSince_UsesLastSyncedAtMinus14Days()
+        {
+            var ownerId = Guid.NewGuid();
+            var syncLockId = Guid.NewGuid();
+
+            var lastSyncedAt = DateTime.UtcNow.AddDays(-2);
+            var shop = CreateShop(ownerId, lastSyncedAt: lastSyncedAt);
+            var sentLimit = int.MinValue;
+            var sentSince = DateTime.MinValue;
+            SetupDefaultSuccessPath(shop, syncLockId);
+
+            _client.Setup(c => c.GetOrdersAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).Callback<string, string, DateTime, DateTime, string?, int, CancellationToken>((_, _, s, _, _, l, _) => { sentSince = s; sentLimit = l; }).ReturnsAsync(CreateOzonOrdersPage(null, false, []));
+
+            var data = CreateService();
+
+            await data.SyncShopAsync(shop.Id, ownerId, null, null, CancellationToken.None);
+
+            Assert.Equal(lastSyncedAt.AddDays(-14), sentSince);
+            Assert.Equal(50, sentLimit);
+
+        }
         [Fact]
         public async Task SyncShopAsync_Success_One_Page()
         {
@@ -309,7 +375,6 @@ namespace OzonAnalytics.Tests.Application.Services.Sync
             Assert.True(shop.OzonApiKeyIsExpired);
 
             _shopRepository.Verify(sr => sr.UpdateShopAsync(shop, It.IsAny<CancellationToken>()), Times.Exactly(2));
-
         }
         [Fact]
         public async Task SyncShopAsync_Cancelled_DoesNotMarkError_AndReleasesLock()
