@@ -88,7 +88,7 @@ namespace OzonAnalytics.Application.Services.Sync
                 var currentSince = since ?? currentShop.LastSyncedAt?.AddDays(-14) ?? now.AddDays(-30);
                 var sinceTo = now;
                 string? currentCursor = null;
-                var currentLimit = limit ?? 50;
+                var currentLimit = Math.Clamp(limit ?? 50, 1, 1000);
 
                 var currentOrders = await _orderRepository.GetOrdersByShopId(shopId, ct);
                 var existringOrdersDict = currentOrders.ToDictionary(co => co.OzonOrderId);
