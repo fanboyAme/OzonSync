@@ -92,42 +92,35 @@ namespace OzonAnalytics.Application.Services.AnalyticService
             Assert.Equal(response, result);
         }
         [Fact]
-        public async Task Compare_SuccessReturnData()
+        public async Task Compare_UsesPreviousPeriodForPreviousData()
         {
             var statusCountList = new List<StatusCountDto> { new StatusCountDto(OrderStatusAndSubStatus.Assembling, 2), new StatusCountDto(OrderStatusAndSubStatus.Cancelled, 19) };
             var currentFinansialData = new SummaryResponseDto(12, 100, 200m, 10m, 23m, 10m, statusCountList);
             var previousFinansialData = new SummaryResponseDto(10, 200, 300m, 20m, 33m, 20m, statusCountList);
-            var deltaSummary = new DeltaSummary(
-                currentFinansialData.OrderCount - previousFinansialData.OrderCount,
-                currentFinansialData.Revenue - previousFinansialData.Revenue,
-                currentFinansialData.Payout - previousFinansialData.Payout,
-                Math.Round((currentFinansialData.OrderCount - previousFinansialData.OrderCount) / (decimal)previousFinansialData.OrderCount * 100, 2),
-                Math.Round((currentFinansialData.Revenue - previousFinansialData.Revenue) / (decimal)previousFinansialData.Revenue * 100, 2),
-                Math.Round((currentFinansialData.Payout - previousFinansialData.Payout) / (decimal)previousFinansialData.Payout * 100, 2));
-
-            var compareResponse = new CompareResponseDto(currentFinansialData, previousFinansialData, deltaSummary);
 
             var shopId = Guid.NewGuid();
             var ownerUserId = Guid.NewGuid();
             var shop = new Shop(ownerUserId, "client", "key", "name", DateTime.UtcNow);
 
-            var dateTimeFrom = DateTime.UtcNow.AddDays(-7);
-            var dateTimeTo = DateTime.UtcNow;
-
-            var lenghtPeriod = dateTimeTo - dateTimeFrom;
-
-            var previousFrom = dateTimeFrom - lenghtPeriod;
+            var dateTimeFrom = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+            var dateTimeTo = new DateTime(2026, 12, 8, 0, 0, 0, DateTimeKind.Utc);
+            var previousFrom = new DateTime(2026, 11, 24, 0, 0, 0, DateTimeKind.Utc);
 
             var data = CreateService();
 
             _shopRepository.Setup(sr => sr.GetByIdAsync(shopId, It.IsAny<CancellationToken>())).ReturnsAsync(shop);
 
-            _analyticsCache.Setup(ac => ac.GetOrSetAsync<SummaryResponseDto>(shopId, "summary", $"{dateTimeFrom:O}:{dateTimeTo:O}", It.IsAny<Func<Task<SummaryResponseDto>>>())).ReturnsAsync(currentFinansialData);
-            _analyticsCache.Setup(ac => ac.GetOrSetAsync<SummaryResponseDto>(shopId, "summary", $"{previousFrom:O}:{dateTimeFrom:O}", It.IsAny<Func<Task<SummaryResponseDto>>>())).ReturnsAsync(previousFinansialData);
+            _analyticsCache.Setup(ac => ac.GetOrSetAsync<SummaryResponseDto>(shopId, "summary", It.IsAny<string>(), It.IsAny<Func<Task<SummaryResponseDto>>>())).Returns<Guid, string, string, Func<Task<SummaryResponseDto>>>((_, _, _, factory) => factory());
+
+            _analyticsRepository.Setup(ar => ar.GetFinancialSummaryAsync(dateTimeFrom, dateTimeTo, shopId, It.IsAny<CancellationToken>())).ReturnsAsync(currentFinansialData);
+            _analyticsRepository.Setup(ar => ar.GetFinancialSummaryAsync(previousFrom, dateTimeFrom, shopId, It.IsAny<CancellationToken>())).ReturnsAsync(previousFinansialData);
 
             var result = await data.CompareAsync(shopId, ownerUserId, dateTimeFrom, dateTimeTo, CancellationToken.None);
 
-            Assert.Equal(compareResponse, result);
+            Assert.Equal(previousFinansialData, result.Previous);
+            Assert.Equal(currentFinansialData, result.Current);
+            Assert.Equal(2, result.Delta.OrderCountDiff);
+
         }
         [Fact]
         public async Task TopProductAsync_ValidRequest_ReturnsTopProducts()

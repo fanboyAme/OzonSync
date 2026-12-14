@@ -67,7 +67,7 @@ namespace OzonAnalytics.Application.Services.AnalyticService
             var previousFrom = dateList.FromUtc - lenghtPeriod;
 
             var currentFinansialData = await _analyticsCache.GetOrSetAsync<SummaryResponseDto>(shopId, "summary", $"{dateList.FromUtc:O}:{dateList.ToUtc:O}", () => GetSummaryInternalAsync(dateList.FromUtc, dateList.ToUtc, shopId, ct));
-            var previousFinansialData = await _analyticsCache.GetOrSetAsync<SummaryResponseDto>(shopId, "summary", $"{previousFrom:O}:{dateList.FromUtc:O}", () => GetSummaryInternalAsync(dateList.FromUtc, dateList.ToUtc, shopId, ct));
+            var previousFinansialData = await _analyticsCache.GetOrSetAsync<SummaryResponseDto>(shopId, "summary", $"{previousFrom:O}:{dateList.FromUtc:O}", () => GetSummaryInternalAsync(previousFrom, dateList.FromUtc, shopId, ct));
 
             var orderCountDiff = currentFinansialData.OrderCount - previousFinansialData.OrderCount;
             var revenueDiff = currentFinansialData.Revenue - previousFinansialData.Revenue;
