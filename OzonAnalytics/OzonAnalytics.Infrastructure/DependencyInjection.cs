@@ -91,6 +91,12 @@ public static class DependencyInjection
             .Validate(o => o.AttemptTimeoutSec < o.TotalRequestTimeoutSec, "AttemptTimeoutSec должен быть меньше чем TotalRequestTimeoutSec")
             .Validate(o => o.Retry.MaxDelaySec >= o.Retry.DelaySec, "MaxDelaySec должен быть >= чем DelaySec")
             .ValidateOnStart();
+
+        services.AddOptions<SyncOptions>()
+            .Bind(configuration.GetSection(SyncOptions.Name))
+            .ValidateDataAnnotations()
+            .Validate(o => o.MaxPages >= 1 && o.MaxPages <= 10000, "MaxePage должен быть >= 1, и <= 10000")
+            .ValidateOnStart();
     }
 
     public static void AddDatabase(
