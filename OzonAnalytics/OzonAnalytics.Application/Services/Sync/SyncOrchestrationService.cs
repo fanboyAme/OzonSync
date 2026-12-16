@@ -33,6 +33,7 @@ namespace OzonAnalytics.Application.Services.Sync
 
         private readonly ISyncLock _syncLock;
         private readonly SyncLockOptions _syncLockOptions;
+        private readonly SyncOptions _syncOptions;
         private readonly ICacheService _cacheService;
 
         public SyncOrchestrationService(
@@ -46,8 +47,9 @@ namespace OzonAnalytics.Application.Services.Sync
             IEncryptionService encryption,
             ITransactionManager transactionManager,
             ISyncLock syncLock,
-            IOptions<SyncLockOptions> options,
-            ICacheService cacheService)
+            IOptions<SyncLockOptions> syncLockOptions,
+            ICacheService cacheService,
+            IOptions<SyncOptions> syncOptions)
         {
             _client = ozonClient;
             _orderRepository = orderRepository;
@@ -59,7 +61,8 @@ namespace OzonAnalytics.Application.Services.Sync
             _logger = logger;
             _transactionManager = transactionManager;
             _syncLock = syncLock;
-            _syncLockOptions = options.Value;
+            _syncLockOptions = syncLockOptions.Value;
+            _syncOptions = syncOptions.Value;
             _cacheService = cacheService;
         }
         public async Task SyncShopAsync(Guid shopId, Guid userId, DateTime? since, int? limit, CancellationToken ct)
@@ -95,8 +98,11 @@ namespace OzonAnalytics.Application.Services.Sync
 
                 var currentProducts = await _productRepository.GetProductByShopId(shopId, ct);
                 var processedProduct = currentProducts.ToDictionary(cp => cp.OzonSku);
+                var pageNumber = 0;
                 while (true)
                 {
+                    if (pageNumber++ >= _syncOptions.MaxPages)
+                        throw new InvalidOperationException($"Синхронизация превысила лимит страниц ({_syncOptions.MaxPages})");
                     var result = await _client.GetOrdersAsync(clientId, apiKey, currentSince, sinceTo, currentCursor, currentLimit, ct);
 
                     if (result.Orders == null || result.Orders.Count == 0) break;
