@@ -219,6 +219,7 @@ public static class DependencyInjection
         services.AddScoped<ISyncLock, RedisSyncLock>();
         services.AddScoped<ICacheService, RedisCacheService>();
         services.AddScoped<IAnalyticsCache, AnalyticsCache>();
+        services.AddScoped<IStaleSyncReaper, StaleSyncReaper>();
     }
     public static IHttpClientBuilder AddOzonClient(this IServiceCollection services, OzonResilienceOptions ozonResilienceOptions)
     {

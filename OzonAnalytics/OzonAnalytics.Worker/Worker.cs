@@ -2,6 +2,7 @@ using Microsoft.Extensions.Options;
 using OzonAnalytics.Application.Exceptions;
 using OzonAnalytics.Application.Interfaces.Orders;
 using OzonAnalytics.Application.Interfaces.Repositories;
+using OzonAnalytics.Application.Interfaces.Sync;
 using OzonAnalytics.Application.Options;
 
 namespace OzonAnalytics.Worker
@@ -18,6 +19,7 @@ namespace OzonAnalytics.Worker
                     logger.LogInformation("Worker running at: {time}", DateTimeOffset.Now);
                     using var scope = serviceScopeFactory.CreateScope();
                     var orchestrationService = scope.ServiceProvider.GetRequiredService<ISyncOrchestrationService>();
+                    await scope.ServiceProvider.GetRequiredService<IStaleSyncReaper>().ReapAsync(stoppingToken);
                     var shops = await scope.ServiceProvider.GetRequiredService<IShopRepository>().GetShopsForBackgroundSync(stoppingToken);
                     var processed = 0;
                     var skipped = 0;

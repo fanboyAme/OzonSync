@@ -1,6 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using OzonAnalytics.Application.Interfaces.Repositories;
 using OzonAnalytics.Domain.Entities;
+using OzonAnalytics.Domain.Enums;
 using OzonAnalytics.Infrastructure.Database;
 
 namespace OzonAnalytics.Infrastructure.Repositories.SyncLogRepository
@@ -28,5 +29,10 @@ namespace OzonAnalytics.Infrastructure.Repositories.SyncLogRepository
             var take = Math.Clamp(limit ?? 10, 1, 50);
             return await _db.SyncLogs.Where(sl => sl.ShopId == shopId).OrderByDescending(sl => sl.StartedAt).Take(take).ToListAsync(ct);
         }
+        public async Task<List<SyncLog>> GetStalledLogs(DateTime cutoff, CancellationToken ct)
+        {
+            return await _db.SyncLogs.Where(sl => sl.Status == SyncStatus.InProcces && sl.StartedAt < cutoff).ToListAsync(ct);
+        }
+
     }
 }
