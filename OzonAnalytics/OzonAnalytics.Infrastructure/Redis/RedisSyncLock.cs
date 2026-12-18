@@ -33,5 +33,9 @@ namespace OzonAnalytics.Infrastructure.Redis
             return (int)result == 1;
 
         }
+        public Task<bool> IsKeyTakenAsync(Guid shopId)
+        {
+            return _db.KeyExistsAsync($"sync-lock:{shopId}");
+        }
     }
 }
