@@ -4,10 +4,11 @@ using OzonAnalytics.Application.Exceptions;
 using OzonAnalytics.Application.Interfaces.Cache;
 using OzonAnalytics.Application.Interfaces.Repositories;
 using OzonAnalytics.Application.ProjectDtos.ResponseDto.AnalyticsResponseDto;
+using OzonAnalytics.Application.Services.AnalyticService;
 using OzonAnalytics.Domain.Entities;
 using OzonAnalytics.Domain.Enums;
 
-namespace OzonAnalytics.Application.Services.AnalyticService
+namespace OzonAnalytics.Tests.Application.Services.AnalyticService
 {
     public class AnalyticsServiceTest
     {
