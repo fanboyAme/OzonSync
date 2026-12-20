@@ -4,24 +4,48 @@
 
 > Проект учебный и портфолио-ориентированный; он также служит основой магистерской работы по теме автоматизированного сбора и анализа данных о продажах на маркетплейсе Ozon.
 
+## Текущий этап
+
+**MVP реализован и находится на этапе стабилизации.** Основной сценарий работает end-to-end: REST API, фоновая синхронизация в Worker, аналитика с кэшированием, защита от параллельных запусков и восстановление после сбоев. 58 unit-тестов зелёные, сборка и тесты автоматизированы в GitHub Actions, развёртывание — через Docker Compose.
+
+| Блок | Статус |
+|---|---|
+| Аутентификация и авторизация (Identity + JWT) | ✅ Готово |
+| Магазины: подключение, проверка и шифрование API-ключа | ✅ Готово |
+| Синхронизация заказов: курсорная, идемпотентная, с журналом | ✅ Готово |
+| Блокировка синхронизации в Redis и рипер зависших запусков | ✅ Готово |
+| Worker: фоновая синхронизация по расписанию | ✅ Готово |
+| Аналитика (сводка, сравнение, топ товаров, динамика) и кэш | ✅ Готово |
+| Устойчивость к сбоям Ozon API: ретраи, таймауты, Retry-After | ✅ Готово |
+| Docker Compose, `.env.example`, CI (GitHub Actions) | ✅ Готово |
+| Продление TTL лока / fencing долгих синхронизаций | ⏳ В планах |
+| Асинхронный запуск синхронизации (`202` + очередь) | ⏳ В планах |
+| Интеграционные тесты (Testcontainers) | ⏳ В планах |
+
+Ближайшие планы и техдолг — в разделе [«Статус и планы»](#статус-и-планы).
+
 ## Возможности
 
 - **Аутентификация:** ASP.NET Core Identity, JWT access-токены и refresh-токены.
-- **Магазины:** подключение магазина по Client-Id и API-ключу Ozon; ключ проверяется при подключении и хранится в базе в зашифрованном виде.
-- **Синхронизация заказов:** постраничная (курсорная), идемпотентная (повторный запуск не создаёт дублей и обновляет изменившиеся статусы), с журналом запусков (`SyncLogs`) и статусами магазина.
+- **Магазины:** подключение по Client-Id и API-ключу Ozon; ключ проверяется при подключении и хранится в базе в зашифрованном виде (ASP.NET Core Data Protection, общее кольцо ключей у API и Worker).
+- **Синхронизация заказов:** постраничная (курсорная), идемпотентная (повторный запуск не создаёт дублей и обновляет изменившиеся статусы), с журналом запусков (`SyncLogs`) и статусами магазина. Число страниц ограничено (`Sync:MaxPages`), чтобы обрыв пагинации не превратился в бесконечный цикл.
 - **Защита от параллельных запусков:** блокировка синхронизации магазина в Redis (`SET NX` с TTL, освобождение Lua-скриптом по токену владельца).
+- **Восстановление после сбоев:** перед каждым проходом Worker запускает `StaleSyncReaper` — он находит зависшие синхронизации старше `2 × Sync:LockTtlMinutes` без живого лока, возвращает магазин в `Ready`/`Pending` и закрывает лог как `Failed`.
+- **Worker:** фоновая синхронизация активных магазинов по расписанию (`Worker:SyncIntervalMinutes`); ошибка одного магазина не останавливает остальные, `Ctrl+C` завершает проход штатно.
 - **Нормализация статусов:** статусы и подстатусы отправлений Ozon приводятся к ограниченному набору состояний (`Assembling`, `HandedOver`, `InTransit`, `Delivered`, `Problem`, `Cancelled`, `Unknown`).
 - **Аналитика:** сводка, сравнение с предыдущим периодом, топ товаров, динамика по дням.
 - **Кэш аналитики в Redis:** cache-aside с версией кэша магазина; после синхронизации версия растёт, и устаревшие ответы перестают использоваться. При недоступном Redis ответы считаются из базы.
+- **Устойчивость к сбоям Ozon API:** ретраи с экспоненциальной задержкой и jitter на `429`/`5xx`, учёт заголовка `Retry-After`, таймауты на попытку и на весь запрос; `4xx` (кроме `429`) не повторяются.
 - **Режим без Ozon:** `FakeOzonClient` для разработки и тестов без реального ключа.
+- **Конфигурация:** строгая валидация опций при старте (`ValidateOnStart`), шаблон окружения `.env.example`.
 
 ## Архитектура
 
-Слоистый монолит. Слой `Application` не знает про `Infrastructure`: интерфейсы и DTO лежат в `Application`, реализации в `Infrastructure`.
+Слоистый монолит. Слой `Application` не знает про `Infrastructure`: интерфейсы и DTO лежат в `Application`, реализации — в `Infrastructure`.
 
 ```
 OzonAnalytics.Api            контроллеры, middleware обработки ошибок, настройка приложения
-OzonAnalytics.Application    сервисы, интерфейсы, DTO, маппинг статусов, исключения
+OzonAnalytics.Application    сервисы, интерфейсы, DTO, маппинг статусов, исключения, опции
 OzonAnalytics.Domain         сущности и перечисления
 OzonAnalytics.Infrastructure EF Core, репозитории, клиент Ozon, Redis, шифрование
 OzonAnalytics.Worker         фоновая синхронизация по расписанию (см. OzonAnalytics/OzonAnalytics.Worker/README.md)
@@ -30,7 +54,7 @@ OzonAnalytics.Tests          unit-тесты
 
 ## Стек
 
-ASP.NET Core · Entity Framework Core · PostgreSQL · Redis (StackExchange.Redis) · ASP.NET Core Identity + JWT · xUnit + Moq
+ASP.NET Core · Entity Framework Core · PostgreSQL · Redis (StackExchange.Redis) · ASP.NET Core Identity + JWT · Microsoft.Extensions.Http.Resilience · xUnit + Moq · Docker Compose · GitHub Actions
 
 ## API (основное)
 
@@ -59,9 +83,32 @@ ASP.NET Core · Entity Framework Core · PostgreSQL · Redis (StackExchange.Redi
 - Выручка = цена × количество; комиссия и выплата суммируются в том виде, в каком приходят от Ozon (допущение, требует проверки на реальных данных).
 - В `time-series` день определяется по московскому времени, дни без заказов возвращаются с нулями.
 
-## Запуск локально
+## Быстрый старт
 
-**Требования:** .NET SDK, PostgreSQL, Docker (для Redis).
+### Вариант 1: Docker Compose (API + Worker + PostgreSQL + Redis)
+
+1. Создать `.env` из шаблона и заполнить секреты (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET_KEY`, `JWT_ISSUER`, `JWT_AUDIENCE`). Числовые параметры в шаблоне уже валидны:
+   ```
+   cp OzonAnalytics/.env.example OzonAnalytics/.env
+   ```
+2. Применить миграции к базе из контейнера (PostgreSQL опубликован на порту `55432`):
+   ```
+   cd OzonAnalytics
+   $env:ConnectionStrings__DefaultConnection = "Host=localhost;Port=55432;Database=ozonanalytics;Username=ozon;Password=<POSTGRES_PASSWORD>"
+   dotnet ef database update --project OzonAnalytics.Infrastructure --startup-project OzonAnalytics.Api
+   ```
+3. Из каталога `OzonAnalytics` поднять сервисы (файл `.env` и `docker-compose.yaml` лежат там же):
+   ```
+   docker compose up --build -d
+   ```
+   - API: `http://localhost:8080`, Swagger: `http://localhost:8080/swagger`
+   - Worker синхронизирует магазины каждые `WORKER_SYNCINTERVALMINUTES` минут (по умолчанию 180)
+   - TTL лока синхронизации: `SYNC_LOCKTTLMINUTES` минут (по умолчанию 10)
+   - TTL кэша аналитики: `CACHE_ANALYTICSTTLMINUTES` минут (по умолчанию 5)
+
+### Вариант 2: локальный запуск API
+
+Команды выполняются из каталога `OzonAnalytics`. **Требования:** .NET SDK 10, PostgreSQL, Docker (для Redis).
 
 1. Redis:
    ```
@@ -71,45 +118,92 @@ ASP.NET Core · Entity Framework Core · PostgreSQL · Redis (StackExchange.Redi
    ```
    dotnet user-secrets set "ConnectionStrings:DefaultConnection" "<строка подключения к PostgreSQL>" --project OzonAnalytics.Api
    dotnet user-secrets set "JwtOptions:SecretKey" "<длинный случайный ключ>" --project OzonAnalytics.Api
-   dotnet user-secrets set "Redis:ConnectionString" "localhost:6379" --project OzonAnalytics.Api
+   dotnet user-secrets set "Redis:ConnectionStrings" "localhost:6379" --project OzonAnalytics.Api
+   dotnet user-secrets set "Sync:LockTtlMinutes" "10" --project OzonAnalytics.Api
+   dotnet user-secrets set "Cache:AnalyticsTtlMinutes" "5" --project OzonAnalytics.Api
+   dotnet user-secrets set "Ozon:UseFake" "true" --project OzonAnalytics.Api
    ```
-   Остальные параметры JWT (`Issuer`, `Audience`, `TimeAlive`) и шифрования задаются в `appsettings.json` или секретах.
+   `JwtOptions:Issuer`, `JwtOptions:Audience` и `JwtOptions:TimeAlive` уже заданы в `appsettings.json`. `Ozon:UseFake=true` включает режим без реального Ozon.
 3. Миграции:
    ```
    dotnet ef database update --project OzonAnalytics.Infrastructure --startup-project OzonAnalytics.Api
    ```
-   Для `dotnet ef` строка подключения берётся из переменной среды `ConnectionStrings__DefaultConnection` или из секретов (см. `DBFactory`).
+   Для `dotnet ef` строка подключения берётся из переменной среды `ConnectionStrings__DefaultConnection` или из user-secrets (см. `DBFactory`).
 4. Запуск API:
    ```
    dotnet run --project OzonAnalytics.Api
    ```
-   Swagger: `https://localhost:<порт>/swagger`.
+   Swagger: `https://localhost:<порт>/swagger` (порты — в `launchSettings.json`).
 5. Фоновая синхронизация (опционально):
    ```
    dotnet run --project OzonAnalytics.Worker
    ```
-   У Worker'а собственные user-secrets (тот же набор ключей, но `--project OzonAnalytics.Worker`). Он использует общее с API кольцо ключей DataProtection из таблицы `DataProtectionKeys`, поэтому миграции должны быть применены. Подробности — в [OzonAnalytics/OzonAnalytics.Worker/README.md](OzonAnalytics/OzonAnalytics.Worker/README.md).
+   У Worker'а собственные user-secrets (те же ключи, но `--project OzonAnalytics.Worker`). Он использует общее с API кольцо ключей DataProtection из таблицы `DataProtectionKeys`, поэтому миграции должны быть применены. Подробности — в [OzonAnalytics/OzonAnalytics.Worker/README.md](OzonAnalytics/OzonAnalytics.Worker/README.md).
 
 ### Режим без реального Ozon
 
-В `appsettings.Development.json` включите `Ozon:UseFake`. Тогда вместо Ozon API используется `FakeOzonClient`; при подключении магазина укажите Client-Id и API-ключ `admintest`.
+Установите `Ozon:UseFake=true` (user-secrets, переменная среды `Ozon__UseFake=true` или `appsettings.Development.json`; у Worker'а в `appsettings.Development.json` уже включено). Тогда вместо Ozon API используется `FakeOzonClient`; при подключении магазина укажите Client-Id `admintest` и API-ключ `admintest`.
+
+## Конфигурация
+
+Ключи можно задавать через `appsettings*.json`, user-secrets или переменные среды (для вложенных ключей `:` заменяется на `__`, например `Sync__LockTtlMinutes`). Значения проверяются при старте приложения.
+
+| Ключ | По умолчанию | Назначение |
+|---|---|---|
+| `ConnectionStrings:DefaultConnection` | — (обязателен) | строка подключения к PostgreSQL |
+| `Redis:ConnectionStrings` | — (обязателен) | строка подключения к Redis |
+| `JwtOptions:SecretKey` | — (обязателен) | ключ подписи JWT |
+| `JwtOptions:Issuer` / `JwtOptions:Audience` / `JwtOptions:TimeAlive` | `OzonAnalytics.Api` / `OzonAnalytics` / `15` | параметры JWT |
+| `Sync:LockTtlMinutes` | `10` (1–59) | TTL лока синхронизации, минут |
+| `Sync:MaxPages` | `200` (1–10000) | максимум страниц за один запуск синхронизации |
+| `Cache:AnalyticsTtlMinutes` | `5` (1–59) | TTL кэша аналитики, минут |
+| `Worker:SyncIntervalMinutes` | `180` (1–1440) | интервал фоновой синхронизации, минут |
+| `Ozon:UseFake` | `false` | использовать `FakeOzonClient` вместо Ozon API |
+| `Ozon:Resilience:*` | см. `appsettings.json` | ретраи и таймауты запросов к Ozon |
 
 ## Тесты
 
+```
 dotnet test
+```
 
-Покрыты: маппинг статусов, сервис аналитики (права, валидация периода, сводка, сравнение, топ товаров, заполнение пропущенных дней) и политика повторов клиента Ozon (повторы при 429 и 5xx, отсутствие повторов при 4xx). Тесты не требуют сети и ключей Ozon.
+Сейчас в проекте **58 unit-тестов**. Покрыты:
 
-В планах: тесты слоя кэша, блокировки синхронизации, Воркера и интеграционные тесты на Testcontainers.
+- маппинг статусов и подстатусов Ozon;
+- сервис аналитики: проверка прав, валидация периода, сводка, сравнение с предыдущим периодом, топ товаров, заполнение пропущенных дней;
+- оркестрация синхронизации: идемпотентность, обновление заказов, транзакции по страницам, лимит страниц, отмена, освобождение лока, обработка ошибок;
+- рипер зависших синхронизаций: старые логи без лока, живой лок, отсутствующий магазин, магазин в другом статусе;
+- устойчивость клиента Ozon: ретраи на `429`/`5xx`, отсутствие ретраев на `4xx`, обработка `Retry-After`.
+
+Тесты не требуют сети, PostgreSQL, Redis и ключей Ozon. CI (GitHub Actions) запускает restore, сборку и тесты на каждый push в `dev`/`main` и на pull request.
+
+В планах — интеграционные тесты на Testcontainers (PostgreSQL и Redis): EF-фильтр `GetShopsForBackgroundSync`, `RedisSyncLock` (Lua-освобождение и продление лока), репозитории.
 
 ## Статус и планы
 
-Готово: аутентификация, магазины, синхронизация, блокировка в Redis, маппинг статусов, аналитика, кэш.
+### Готово
 
-В планах:
+- [x] Аутентификация, магазины, синхронизация заказов, маппинг статусов, аналитика, кэш
 - [x] Worker: фоновая синхронизация по расписанию
-- [ ] Polly: повторы при 429 и 5xx от Ozon API
-- [ ] Docker Compose и CI
-- [ ] Интеграционные тесты
+- [x] Повторы и таймауты запросов к Ozon API (Polly / `Microsoft.Extensions.Http.Resilience`)
+- [x] Docker Compose (API, Worker, PostgreSQL, Redis) и `.env.example`
+- [x] CI: GitHub Actions (сборка и тесты)
+- [x] Восстановление зависших синхронизаций (`StaleSyncReaper`) и ограничение пагинации (`Sync:MaxPages`)
+- [x] Валидация опций при старте и обновление пакетов по security advisory
+
+### Ближайшие планы
+
+- [ ] Продление TTL лока и fencing для долгих синхронизаций
+- [ ] Асинхронный запуск синхронизации: `POST /sync` → `202` и очередь
+- [ ] Интеграционные тесты на Testcontainers (PostgreSQL, Redis)
+- [ ] Дедупликация постингов внутри страницы
+- [ ] Продуктовая валидация окна `since`
+- [ ] Техдолг: переименование `SyncStatus.InProcces` → `InProcess`, вынос `FakeOzonClient` из продовой сборки и другое
+
+### Дальше
+
 - [ ] Реальные финансовые данные Ozon (комиссии и логистика) вместо допущений
 - [ ] Замеры производительности (EF Core и SQL, влияние индексов и кэша) на 1 тыс., 10 тыс., 100 тыс. заказов
+- [ ] Health-check'и и метрики (Prometheus)
+
+Актуальный список задач и багов — в GitHub Issues.
