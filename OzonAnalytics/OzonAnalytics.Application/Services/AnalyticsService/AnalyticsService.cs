@@ -6,7 +6,7 @@ using OzonAnalytics.Application.Interfaces.Repositories;
 using OzonAnalytics.Application.ProjectDtos.ResponseDto.AnalyticsResponseDto;
 using OzonAnalytics.Domain.Enums;
 
-namespace OzonAnalytics.Application.Services.AnalyticService
+namespace OzonAnalytics.Application.Services.AnalyticsService
 {
     public class AnalyticsService : IAnalyticsService
     {

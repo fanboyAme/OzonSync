@@ -16,7 +16,7 @@ using OzonAnalytics.Application.Interfaces.Shops;
 using OzonAnalytics.Application.Interfaces.Sync;
 using OzonAnalytics.Application.Interfaces.Transaction;
 using OzonAnalytics.Application.Options;
-using OzonAnalytics.Application.Services.AnalyticService;
+using OzonAnalytics.Application.Services.AnalyticsService;
 using OzonAnalytics.Application.Services.ShopService;
 using OzonAnalytics.Application.Services.Sync;
 using OzonAnalytics.Application.Services.UserService;
