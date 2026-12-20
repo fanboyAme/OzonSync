@@ -59,7 +59,7 @@
 | Секция | Зачем Worker'у |
 |---|---|
 | `ConnectionStrings:DefaultConnection` | PostgreSQL: магазины, заказы, `SyncLogs`, ключи DataProtection |
-| `Redis:ConnectionString` | лок синхронизации |
+| `Redis:ConnectionStrings` | лок синхронизации |
 | `Ozon:UseFake` | `true` — `FakeOzonClient` без реального ключа Ozon |
 | `Sync:LockTtlMinutes` | TTL лока (по умолчанию 10 минут) |
 
@@ -100,14 +100,14 @@ dotnet run --project OzonAnalytics.Worker
 
 ```powershell
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" "<строка подключения>" --project OzonAnalytics.Worker
-dotnet user-secrets set "Redis:ConnectionString" "localhost:6379" --project OzonAnalytics.Worker
+dotnet user-secrets set "Redis:ConnectionStrings" "localhost:6379" --project OzonAnalytics.Worker
 ```
 
 Либо через переменные среды:
 
 ```powershell
 $env:ConnectionStrings__DefaultConnection = "<строка подключения>"
-$env:Redis__ConnectionString = "localhost:6379"
+$env:Redis__ConnectionStrings = "localhost:6379"
 dotnet run --project OzonAnalytics.Worker
 ```
 
