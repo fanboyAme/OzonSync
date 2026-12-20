@@ -9,20 +9,25 @@
 ## Как устроен проход
 
 ```
-каждые N минут
+каждые N минут (PeriodicTimer)
   └─ создать DI-scope на проход
+      ├─ закрыть зависшие синхронизации: IStaleSyncReaper.ReapAsync
+      │    (логи старше 2 × Sync:LockTtlMinutes без живого лока → Failed, магазин → Ready/Pending)
       ├─ получить список магазинов: IsActive = true AND OzonApiKeyIsExpired = false
       └─ для каждого магазина (последовательно):
            ├─ взять Redis-лок sync-lock:<shopId>   (SET NX, TTL = Sync:LockTtlMinutes)
-           ├─ Status = Syncing, LastSyncedAt обновляется
+           ├─ Status = Syncing
            ├─ создать SyncLog (InProcces)
            ├─ синхронизировать заказы и товары через ISyncOrchestrationService
-           ├─ Status = Ready, SyncLog = Success + OrdersSynced
+           │    (страницы до Sync:MaxPages, транзакция на каждую страницу)
+           ├─ Status = Ready, LastSyncedAt, SyncLog = Success + OrdersSynced
            ├─ освободить лок (Lua: удалить, если токен совпадает)
            └─ при ошибке: Status = Error, SyncLog = Failed + ErrorMessage
       └─ записать итог: Синхронизировано / пропущено / упало
-  └─ Task.Delay(N минут)
+  └─ ждать следующий тик
 ```
+
+Перед обходом магазинов Worker вызывает `IStaleSyncReaper.ReapAsync`: если предыдущий процесс упал, оставив магазин в `Syncing` и лог в `InProcces`, а лок в Redis уже истёк, рипер возвращает магазин в `Ready`/`Pending` и закрывает лог как `Failed`.
 
 Магазины обходятся **по одному**, без параллелизма: так проще и безопаснее для лимитов Ozon API. Если магазинов станет много, следующий шаг — `Parallel.ForEachAsync` с ограничением степени параллелизма.
 
@@ -52,7 +57,7 @@
 
 | Параметр | По умолчанию | Описание |
 |---|---|---|
-| `Worker:SyncIntervalMinutes` | `180` | Интервал между проходами. В `appsettings.Development.json` — `1` минута |
+| `Worker:SyncIntervalMinutes` | `180` (1–1440) | Интервал между проходами. В `appsettings.Development.json` — `1` минута |
 
 Остальные секции — общие с API:
 
@@ -61,9 +66,11 @@
 | `ConnectionStrings:DefaultConnection` | PostgreSQL: магазины, заказы, `SyncLogs`, ключи DataProtection |
 | `Redis:ConnectionStrings` | лок синхронизации |
 | `Ozon:UseFake` | `true` — `FakeOzonClient` без реального ключа Ozon |
+| `Ozon:Resilience:*` | ретраи на `429`/`5xx`, `Retry-After` и таймауты запросов к Ozon (по умолчанию — значения из `OzonResilienceOptions`) |
 | `Sync:LockTtlMinutes` | TTL лока (по умолчанию 10 минут) |
+| `Sync:MaxPages` | максимум страниц за один запуск синхронизации (по умолчанию 200) |
 
-> `JwtOptions` в `appsettings.json` Worker'а не используется: auth-сервисы в Worker не регистрируются. Секцию можно удалить.
+Числовые опции валидируются при старте (`ValidateOnStart`): значение вне диапазона приводит к `OptionsValidationException` ещё до первого прохода.
 
 ## Общее кольцо ключей DataProtection
 
@@ -177,8 +184,7 @@ UPDATE "Shops" SET "OzonApiKeyEncrypted" = 'garbage' WHERE "Id" = '<shopId>';
 
 ## Ограничения и что дальше
 
-- Нет повторов при `429`/`5xx` от Ozon (план — Polly).
 - Нет очереди задач: интервал задаётся только конфигом, ручной запуск — через API.
 - Нет health-check и метрик (план — `HealthChecks` + Prometheus).
 - Магазины синхронизируются последовательно.
-- `Worker:SyncIntervalMinutes` не валидируется: `0` или отрицательное значение приведёт к исключению в `Task.Delay`.
+- Лок не продлевается во время долгой синхронизации (TTL = `Sync:LockTtlMinutes`): если синхронизация идёт дольше TTL, возможен второй параллельный запуск. В планах — продление лока и fencing.
