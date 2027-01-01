@@ -17,6 +17,13 @@ namespace OzonAnalytics.Infrastructure.Redis
             else
                 return 0
         end";
+
+        private const string ExtendLuaScript = @"
+        if redis.call('get', KEYS[1]) == ARGV[1] then
+                return redis.call('PEXPIRE', KEYS[1], ARGV[2])
+            else
+                return 0
+        end";
         public async Task<Guid?> TryAcquireAsync(Guid shopId, TimeSpan ttl)
         {
             var token = Guid.NewGuid();
@@ -36,6 +43,15 @@ namespace OzonAnalytics.Infrastructure.Redis
         public Task<bool> IsKeyTakenAsync(Guid shopId)
         {
             return _db.KeyExistsAsync($"sync-lock:{shopId}");
+        }
+        public async Task<bool> ExtendAsync(Guid shopId, Guid token, TimeSpan ttl)
+        {
+            var result = await _db.ScriptEvaluateAsync(
+                ExtendLuaScript,
+                keys: new RedisKey[] { $"sync-lock:{shopId}" },
+                values: new RedisValue[] { token.ToString(), (long)ttl.TotalMilliseconds }
+                );
+            return (int)result == 1;
         }
     }
 }

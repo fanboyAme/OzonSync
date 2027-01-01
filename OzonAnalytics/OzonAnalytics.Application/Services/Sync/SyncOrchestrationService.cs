@@ -35,6 +35,7 @@ namespace OzonAnalytics.Application.Services.Sync
         private readonly SyncLockOptions _syncLockOptions;
         private readonly SyncOptions _syncOptions;
         private readonly ICacheService _cacheService;
+        private readonly TimeSpan? _leaseRenewInterval;
 
         public SyncOrchestrationService(
             ILogger<SyncOrchestrationService> logger,
@@ -49,7 +50,8 @@ namespace OzonAnalytics.Application.Services.Sync
             ISyncLock syncLock,
             IOptions<SyncLockOptions> syncLockOptions,
             ICacheService cacheService,
-            IOptions<SyncOptions> syncOptions)
+            IOptions<SyncOptions> syncOptions,
+            TimeSpan? leaseRenewInterval = null)
         {
             _client = ozonClient;
             _orderRepository = orderRepository;
@@ -64,6 +66,7 @@ namespace OzonAnalytics.Application.Services.Sync
             _syncLockOptions = syncLockOptions.Value;
             _syncOptions = syncOptions.Value;
             _cacheService = cacheService;
+            _leaseRenewInterval = leaseRenewInterval;
         }
         public async Task SyncShopAsync(Guid shopId, Guid userId, DateTime? since, int? limit, CancellationToken ct)
         {
@@ -71,8 +74,9 @@ namespace OzonAnalytics.Application.Services.Sync
             var currentShop = await _shopRepository.GetByIdAsync(shopId, ct) ??
                 throw new NotFoundException("Магазин не найден");
             if (currentShop.UserId != userId) throw new ForbiddenException("Доступ отказан");
-
-            var token = await _syncLock.TryAcquireAsync(shopId, TimeSpan.FromMinutes(_syncLockOptions.LockTtlMinutes)) ?? throw new ConflictException("Магазин уже синхронизируется");
+            var ttl = TimeSpan.FromMinutes(_syncLockOptions.LockTtlMinutes);
+            var token = await _syncLock.TryAcquireAsync(shopId, ttl) ?? throw new ConflictException("Магазин уже синхронизируется");
+            var lease = new SyncLockLease(_syncLock, shopId, token, ttl, _leaseRenewInterval);
             SyncLog? syncLog = null;
             var totalOrdersSynced = 0;
             try
@@ -199,6 +203,7 @@ namespace OzonAnalytics.Application.Services.Sync
 
                     currentCursor = result.Cursor;
                 }
+                if (lease.IsLost) throw new ConflictException("Блокировка синхронизации потеряна");
                 currentShop.MarkReady(now);
                 await _shopRepository.UpdateShopAsync(currentShop, ct);
 
@@ -209,6 +214,14 @@ namespace OzonAnalytics.Application.Services.Sync
             catch (OperationCanceledException)
             {
                 throw;
+            }
+            catch (Exception ex) when (lease.IsLost)
+            {
+                _logger.LogWarning(ex, "Блокировка магазина с айди {shopId} потеряна", shopId);
+                _shopRepository.ClearTracker();
+                if (ex is ConflictException)
+                    throw;
+                throw new ConflictException("Блокировка синхронизации потеряна");
             }
             catch (Exception ex)
             {
@@ -233,6 +246,7 @@ namespace OzonAnalytics.Application.Services.Sync
             }
             finally
             {
+                await lease.DisposeAsync();
                 if (totalOrdersSynced > 0)
                 {
                     try
